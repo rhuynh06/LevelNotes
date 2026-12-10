@@ -2,12 +2,10 @@ import { useRef, useState } from 'react';
 
 export default function Sidebar({
   darkMode,
-  editorMode,
   levelUp,
   newPageTitle,
   onCreatePage,
   onDeletePage,
-  onEditorModeChange,
   onLogout,
   onMovePage,
   onNewPageTitleChange,
@@ -199,17 +197,6 @@ export default function Sidebar({
           {levelUp && <p className="level-up-message" role="status">Level up!</p>}
         </section>
 
-        <label className="setting-row">
-          <span>Editor</span>
-          <select
-            value={editorMode}
-            onChange={(event) => onEditorModeChange(event.target.value)}
-            aria-label="Text editor"
-          >
-            <option value="tiptap">Rich text</option>
-            <option value="contenteditable">Classic</option>
-          </select>
-        </label>
         <button
           className="setting-button"
           type="button"

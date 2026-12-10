@@ -8,7 +8,7 @@ LevelNotes is a full-stack note-taking app with rich-text and task blocks, accou
 - Create, rename, and delete pages
 - Drag pages to reorder them, or use the up/down controls
 - Add rich-text or task blocks
-- Use the Tiptap editor or switch to the classic contentEditable editor
+- Write and format notes with the Tiptap rich-text editor
 - Keep existing plain-text notes readable and editable
 - Track lifetime writing progress: newly added or replaced words count, while shortening and deleting notes do not reduce the total
 - Choose light or dark appearance

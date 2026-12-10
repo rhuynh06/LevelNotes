@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { generateHTML, generateJSON } from '@tiptap/core';
+import { useEffect, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import Placeholder from '@tiptap/extension-placeholder';
 import StarterKit from '@tiptap/starter-kit';
@@ -23,12 +22,6 @@ function toDocument(content) {
       ...(line ? { content: [{ type: 'text', text: line }] } : {}),
     })),
   };
-}
-
-function toSafeEditorHTML(content) {
-  const document = toDocument(content);
-  const hasText = document.content.some((node) => node.content?.length);
-  return hasText ? generateHTML(document, [StarterKit]) : '';
 }
 
 function RichTextEditor({ block, onSave }) {
@@ -91,24 +84,6 @@ function RichTextEditor({ block, onSave }) {
   );
 }
 
-function ClassicTextEditor({ block, onSave }) {
-  const initialHTML = useRef(toSafeEditorHTML(block.content));
-
-  return (
-    <div
-      className="block-editable classic-editor"
-      contentEditable
-      suppressContentEditableWarning
-      dangerouslySetInnerHTML={{ __html: initialHTML.current }}
-      data-placeholder="Start writing…"
-      aria-label="Classic text block"
-      onBlur={(event) => {
-        onSave(generateJSON(event.currentTarget.innerHTML, [StarterKit]));
-      }}
-    />
-  );
-}
-
 function TodoEditor({ block, onSave }) {
   const [checked, setChecked] = useState(Boolean(block.content?.checked));
   const [text, setText] = useState(
@@ -149,18 +124,13 @@ function TodoEditor({ block, onSave }) {
   );
 }
 
-export default function BlockEditor({ block, editorMode, onDelete, onSave }) {
+export default function BlockEditor({ block, onDelete, onSave }) {
   return (
     <div className={`block-row ${block.type === 'todo' ? 'todo-block' : ''}`}>
       {block.type === 'todo' ? (
         <TodoEditor block={block} onSave={(content) => onSave(block.id, content)} />
-      ) : editorMode === 'tiptap' ? (
-        <RichTextEditor
-          block={block}
-          onSave={(content) => onSave(block.id, content)}
-        />
       ) : (
-        <ClassicTextEditor
+        <RichTextEditor
           block={block}
           onSave={(content) => onSave(block.id, content)}
         />

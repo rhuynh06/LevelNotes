@@ -139,8 +139,7 @@ select:focus-visible,
 }
 
 .new-page-form input,
-.auth-card input,
-.setting-row select {
+.auth-card input {
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -368,7 +367,6 @@ select:focus-visible,
 
 .progress-heading,
 .progress-caption,
-.setting-row,
 .setting-button,
 .account-row {
   display: flex;
@@ -418,17 +416,11 @@ select:focus-visible,
   font-weight: 700;
 }
 
-.setting-row,
 .setting-button {
   min-height: 38px;
   padding: 0 9px;
   color: var(--muted);
   font-size: 12px;
-}
-
-.setting-row select {
-  padding: 5px 7px;
-  font-size: 11px;
 }
 
 .setting-button {
@@ -623,37 +615,26 @@ select:focus-visible,
   outline: none;
 }
 
-.rich-text-content p,
-.classic-editor p {
+.rich-text-content p {
   margin: 0 0 0.7em;
 }
 
-.rich-text-content p:last-child,
-.classic-editor p:last-child {
+.rich-text-content p:last-child {
   margin-bottom: 0;
 }
 
 .rich-text-content ul,
-.rich-text-content ol,
-.classic-editor ul,
-.classic-editor ol {
+.rich-text-content ol {
   padding-left: 1.5em;
 }
 
-.rich-text-content > * + *,
-.classic-editor > * + * {
+.rich-text-content > * + * {
   margin-top: 0.7em;
 }
 
 .rich-text-content p.is-editor-empty:first-child::before {
   float: left;
   height: 0;
-  color: var(--muted);
-  content: attr(data-placeholder);
-  pointer-events: none;
-}
-
-.classic-editor:empty::before {
   color: var(--muted);
   content: attr(data-placeholder);
   pointer-events: none;
@@ -958,7 +939,6 @@ select:focus-visible,
     grid-column: 1 / -1;
   }
 
-  .setting-row,
   .setting-button {
     min-height: 34px;
   }

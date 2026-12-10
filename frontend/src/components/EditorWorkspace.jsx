@@ -3,7 +3,6 @@ import BlockEditor from './BlockEditor';
 
 export default function EditorWorkspace({
   blocks,
-  editorMode,
   onAddBlock,
   onDeleteBlock,
   onRenamePage,
@@ -78,7 +77,6 @@ export default function EditorWorkspace({
             <BlockEditor
               key={block.id}
               block={block}
-              editorMode={editorMode}
               onDelete={onDeleteBlock}
               onSave={onSaveBlock}
             />

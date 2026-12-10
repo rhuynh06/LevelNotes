@@ -10,13 +10,11 @@ function App() {
     try {
       return {
         theme: window.localStorage.getItem('levelnotes-theme') || 'light',
-        editor: window.localStorage.getItem('levelnotes-editor') || 'tiptap',
         error: '',
       };
     } catch {
       return {
         theme: 'light',
-        editor: 'tiptap',
         error: 'Browser storage is unavailable; preferences will not persist.',
       };
     }
@@ -26,7 +24,6 @@ function App() {
   const [blocks, setBlocks] = useState([]);
   const [newPageTitle, setNewPageTitle] = useState('');
   const [darkMode, setDarkMode] = useState(storedPreferences.theme === 'dark');
-  const [editorMode, setEditorMode] = useState(storedPreferences.editor);
   const [user, setUser] = useState(null);
   const [levelUp, setLevelUp] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -83,18 +80,6 @@ function App() {
       setErrorMessage('Your appearance preference could not be saved in this browser.');
     }
   }, [darkMode]);
-
-  useEffect(() => {
-    if (!['tiptap', 'contenteditable'].includes(editorMode)) {
-      setEditorMode('tiptap');
-      return;
-    }
-    try {
-      window.localStorage.setItem('levelnotes-editor', editorMode);
-    } catch {
-      setErrorMessage('Your editor preference could not be saved in this browser.');
-    }
-  }, [editorMode]);
 
   useEffect(() => {
     let active = true;
@@ -325,12 +310,10 @@ function App() {
     <div className="app-shell">
       <Sidebar
         darkMode={darkMode}
-        editorMode={editorMode}
         levelUp={levelUp}
         newPageTitle={newPageTitle}
         onCreatePage={handleCreatePage}
         onDeletePage={handleDeletePage}
-        onEditorModeChange={setEditorMode}
         onLogout={handleLogout}
         onMovePage={handleMovePage}
         onNewPageTitleChange={setNewPageTitle}
@@ -349,7 +332,6 @@ function App() {
         )}
         <EditorWorkspace
           blocks={blocks}
-          editorMode={editorMode}
           onAddBlock={handleAddBlock}
           onDeleteBlock={handleDeleteBlock}
           onRenamePage={handleRenamePage}
