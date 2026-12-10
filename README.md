@@ -43,6 +43,7 @@ The frontend runs at `http://localhost:5173`; the backend runs at `http://localh
 The deployed frontend and backend must use HTTPS and compatible credentialed CORS origins for cookie sessions.
 
 # Frontend lint and production build
+```
 cd ../frontend
 npm run lint
 npm run build
