@@ -1,15 +1,14 @@
-from flask import Blueprint, jsonify, session
-from models import User
+from flask import Blueprint, jsonify
+from utils.helpers import get_current_user
 
 users_bp = Blueprint('users', __name__)
 
 @users_bp.route('/user/stats')
 def user_stats():
     """Get user statistics (word count, level, progress)"""
-    if 'user_id' not in session:
+    user = get_current_user()
+    if not user:
         return jsonify({'error': 'Unauthorized'}), 401
-
-    user = User.query.get(session['user_id'])
 
     def level_info(word_count):
         level = 0

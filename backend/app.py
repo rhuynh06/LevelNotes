@@ -1,18 +1,20 @@
 from flask import Flask, request
 from flask_cors import CORS
 from utils.config import configure_app
+from utils.migrations import ensure_page_order_column
 from models import db
 from routes import register_blueprints
 from dotenv import load_dotenv
-import os
 
 load_dotenv()
 
-def create_app():
+def create_app(test_config=None):
     app = Flask(__name__)
     
     # Configuration
     configure_app(app)
+    if test_config:
+        app.config.update(test_config)
     
     # CORS setup
     CORS(app, origins=[
@@ -42,4 +44,5 @@ if __name__ == '__main__':
     app = create_app()
     with app.app_context():
         db.create_all()
+        ensure_page_order_column(db.engine)
     app.run(host="0.0.0.0", port=5050)

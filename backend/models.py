@@ -8,12 +8,14 @@ class Page(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
     title = db.Column(db.String(100), nullable=False)
+    order_index = db.Column(db.Integer, nullable=False, default=0, server_default='0')
     blocks = db.relationship('Block', backref='page', cascade='all, delete-orphan', order_by='Block.order_index')
 
     def to_dict(self):
         return {
             'id': self.id,
-            'title': self.title
+            'title': self.title,
+            'order_index': self.order_index,
         }
     
 class Block(db.Model):
@@ -31,8 +33,11 @@ class Block(db.Model):
             text = self.content.get('text', '')
             content_repr = {'checked': checked, 'text': text}
         else:
-            # For text blocks, content can be just a string or dict, normalize to string
-            content_repr = self.content.get('text', '') if isinstance(self.content, dict) else self.content
+            # Keep legacy text strings and structured Tiptap documents intact.
+            if isinstance(self.content, dict) and self.content.get('type') == 'doc':
+                content_repr = self.content
+            else:
+                content_repr = self.content.get('text', '') if isinstance(self.content, dict) else self.content
 
         return {
             'id': self.id,

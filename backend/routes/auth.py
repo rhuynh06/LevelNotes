@@ -6,9 +6,19 @@ auth_bp = Blueprint('auth', __name__)
 @auth_bp.route('/register', methods=['POST'])
 def register():
     """User registration"""
-    data = request.get_json()
-    username = data['username']
-    password = data['password']
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON object is required'}), 400
+    username = data.get('username')
+    password = data.get('password')
+    if (
+        not isinstance(username, str)
+        or not username.strip()
+        or not isinstance(password, str)
+        or not password
+    ):
+        return jsonify({'error': 'Username and password are required'}), 400
+    username = username.strip()
     
     if User.query.filter_by(username=username).first():
         return jsonify({'error': 'User already exists'}), 400
@@ -23,10 +33,21 @@ def register():
 @auth_bp.route('/login', methods=['POST'])
 def login():
     """User login"""
-    data = request.get_json()
-    user = User.query.filter_by(username=data['username']).first()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON object is required'}), 400
+    username = data.get('username')
+    password = data.get('password')
+    if (
+        not isinstance(username, str)
+        or not username.strip()
+        or not isinstance(password, str)
+        or not password
+    ):
+        return jsonify({'error': 'Username and password are required'}), 400
+    user = User.query.filter_by(username=username.strip()).first()
     
-    if user and user.check_password(data['password']):
+    if user and user.check_password(password):
         session['user_id'] = user.id
         return jsonify({'message': 'Logged in successfully'})
     

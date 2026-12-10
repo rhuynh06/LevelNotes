@@ -1,8 +1,61 @@
-from flask import Blueprint, request, jsonify, session
-from models import db, Block, Page, User
-from utils.helpers import get_current_user, count_words
+from flask import Blueprint, request, jsonify
+from models import db, Block, Page
+from sqlalchemy.exc import SQLAlchemyError
+from utils.helpers import get_current_user, count_words, count_added_words
 
 blocks_bp = Blueprint('blocks', __name__)
+
+_TIPTAP_NODES = {
+    'doc', 'paragraph', 'text', 'hardBreak', 'heading', 'bulletList',
+    'orderedList', 'listItem', 'blockquote', 'codeBlock', 'horizontalRule',
+}
+_TIPTAP_MARKS = {'bold', 'italic', 'strike', 'code', 'underline'}
+
+def _valid_tiptap_document(document):
+    def valid_node(node, is_root=False):
+        if not isinstance(node, dict):
+            return False
+        node_type = node.get('type')
+        if node_type not in _TIPTAP_NODES or (is_root and node_type != 'doc'):
+            return False
+        if node_type == 'text' and not isinstance(node.get('text'), str):
+            return False
+        attrs = node.get('attrs')
+        if attrs is not None and not isinstance(attrs, dict):
+            return False
+        marks = node.get('marks', [])
+        if not isinstance(marks, list) or any(
+            not isinstance(mark, dict)
+            or mark.get('type') not in _TIPTAP_MARKS
+            or (mark.get('attrs') is not None and not isinstance(mark.get('attrs'), dict))
+            for mark in marks
+        ):
+            return False
+        content = node.get('content', [])
+        return isinstance(content, list) and all(valid_node(child) for child in content)
+
+    return (
+        isinstance(document, dict)
+        and isinstance(document.get('content', []), list)
+        and valid_node(document, is_root=True)
+    )
+
+
+def _validated_content(block_type, content):
+    if block_type == 'todo':
+        if not isinstance(content, dict):
+            return None
+        checked = content.get('checked', False)
+        text = content.get('text', '')
+        if not isinstance(checked, bool) or not isinstance(text, str):
+            return None
+        return {'checked': checked, 'text': text}
+
+    if isinstance(content, str):
+        return content
+    if _valid_tiptap_document(content):
+        return content
+    return None
 
 @blocks_bp.route('/blocks', methods=['POST'])
 def create_block():
@@ -11,26 +64,29 @@ def create_block():
     if not user:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'A JSON object is required'}), 400
+
     page_id = data.get('page_id')
     block_type = data.get('type', 'text')
-    content = data.get('content')
-    order_index = data.get('order_index')
+    if type(page_id) is not int or block_type not in ('text', 'todo'):
+        return jsonify({'error': 'Invalid page_id or block type'}), 400
 
-    page = Page.query.get(page_id)
+    content = _validated_content(block_type, data.get('content'))
+    if content is None:
+        return jsonify({'error': 'Invalid block content'}), 400
+
+    order_index = data.get('order_index')
+    if order_index is not None and (type(order_index) is not int or order_index < 0):
+        return jsonify({'error': 'order_index must be a non-negative integer'}), 400
+
+    page = db.session.get(Page, page_id)
     if not page or page.user_id != user.id:
         return jsonify({'error': 'Page not found or unauthorized'}), 404
 
-    # Normalize content based on block type
-    if block_type == 'todo':
-        if not isinstance(content, dict):
-            content = {'checked': False, 'text': ''}
-        else:
-            content.setdefault('checked', False)
-            content.setdefault('text', '')
-    else:
-        if not isinstance(content, str):
-            content = ''
+    if order_index is None:
+        order_index = len(page.blocks)
 
     block = Block(
         page_id=page_id,
@@ -40,7 +96,6 @@ def create_block():
     )
     db.session.add(block)
 
-    # Add new block words to user's lifetime count
     words = count_words(content)
     user.word_count = (user.word_count or 0) + words
 
@@ -51,29 +106,30 @@ def create_block():
 @blocks_bp.route('/blocks/<int:block_id>', methods=['PUT'])
 def update_block(block_id):
     """Update a block's content"""
-    if 'user_id' not in session:
+    user = get_current_user()
+    if not user:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    user = User.query.get(session['user_id'])
-    block = Block.query.get_or_404(block_id)
-    data = request.get_json()
-    
-    # Get previous word count
-    old_word_count = count_words(block.content)
+    block = db.session.get(Block, block_id)
+    if not block or block.page.user_id != user.id:
+        return jsonify({'error': 'Block not found'}), 404
 
-    # Update block content
-    block.content = data.get('content')
-    db.session.commit()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or 'content' not in data:
+        return jsonify({'error': 'A JSON object with content is required'}), 400
 
-    # Get new word count
-    new_word_count = count_words(block.content)
+    content = _validated_content(block.type, data['content'])
+    if content is None:
+        return jsonify({'error': 'Invalid block content'}), 400
 
-    # Calculate delta (only positive changes)
-    delta = max(new_word_count - old_word_count, 0)
-
-    # Update user's word count
-    user.word_count = (user.word_count or 0) + delta
-    db.session.commit()
+    added_words = count_added_words(block.content, content)
+    block.content = content
+    user.word_count = (user.word_count or 0) + added_words
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
 
     return jsonify(block.to_dict())
 
@@ -84,13 +140,9 @@ def delete_block(block_id):
     if not user:
         return jsonify({'error': 'Unauthorized'}), 401
 
-    block = Block.query.get_or_404(block_id)
-    if block.page.user_id != user.id:
-        return jsonify({'error': 'Forbidden'}), 403
-
-    # Subtract block words from user's lifetime count
-    words = count_words(block.content)
-    user.word_count = max(user.word_count - words, 0)
+    block = db.session.get(Block, block_id)
+    if not block or block.page.user_id != user.id:
+        return jsonify({'error': 'Block not found'}), 404
 
     db.session.delete(block)
     db.session.commit()

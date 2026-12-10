@@ -1,476 +1,363 @@
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
-import dark from './assets/dark.png';
-import light from './assets/light.png';
-import show from './assets/show.png';
-import hide from './assets/hide.png';
-import trash from './assets/trash.png';
-import { BACKEND_URL } from "../config";
+import AuthPanel from './components/AuthPanel';
+import EditorWorkspace from './components/EditorWorkspace';
+import Sidebar from './components/Sidebar';
+import { apiRequest } from './api';
 
 function App() {
+  const [storedPreferences] = useState(() => {
+    try {
+      return {
+        theme: window.localStorage.getItem('levelnotes-theme') || 'light',
+        editor: window.localStorage.getItem('levelnotes-editor') || 'tiptap',
+        error: '',
+      };
+    } catch {
+      return {
+        theme: 'light',
+        editor: 'tiptap',
+        error: 'Browser storage is unavailable; preferences will not persist.',
+      };
+    }
+  });
   const [pages, setPages] = useState([]);
   const [selectedPage, setSelectedPage] = useState(null);
   const [blocks, setBlocks] = useState([]);
   const [newPageTitle, setNewPageTitle] = useState('');
-  const [darkMode, setDarkMode] = useState(false);
+  const [darkMode, setDarkMode] = useState(storedPreferences.theme === 'dark');
+  const [editorMode, setEditorMode] = useState(storedPreferences.editor);
   const [user, setUser] = useState(null);
-  const [authMode, setAuthMode] = useState('login');
-  const [authUsername, setAuthUsername] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
   const [levelUp, setLevelUp] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const prevLevel = useRef(null);
-  const titleRef = useRef(null);
-  const editableRefs = useRef({});
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState(storedPreferences.error);
+  const [notice, setNotice] = useState('');
+  const [saveStatus, setSaveStatus] = useState('');
+  const previousLevel = useRef(null);
+  const pageRequestSequence = useRef(0);
 
-  const site = BACKEND_URL;
+  const selectPage = useCallback(async (page) => {
+    const requestSequence = ++pageRequestSequence.current;
+    setSelectedPage(page);
+    setBlocks([]);
+    if (!page) return;
 
-  const triggerLevelUpAnimation = () => {
-    setLevelUp(true);
-    setTimeout(() => setLevelUp(false), 1000);
-  };
-
-  useEffect(() => {
-    fetch(`${site}/user/stats`, { method: 'GET', credentials: 'include' })
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => {
-        if (data?.username) {
-          setUser(data);
-          fetchPages();
-        }
-      });
+    try {
+      const pageBlocks = await apiRequest(`/pages/${page.id}/blocks`);
+      if (requestSequence === pageRequestSequence.current) {
+        setBlocks(pageBlocks);
+      }
+    } catch (error) {
+      if (requestSequence === pageRequestSequence.current) {
+        setErrorMessage(error.message);
+      }
+    }
   }, []);
 
-  const fetchPages = () => {
-    fetch(`${site}/pages`, { credentials: 'include' })
-      .then(res => res.json())
-      .then(pages => {
-        setPages(pages);
-        if (pages.length > 0) {
-          selectPage(pages[0]);
-        }
-      });
-  };
+  const loadPages = useCallback(async () => {
+    const userPages = await apiRequest('/pages');
+    setPages(userPages);
+    if (userPages.length > 0) {
+      await selectPage(userPages[0]);
+    } else {
+      setSelectedPage(null);
+      setBlocks([]);
+    }
+  }, [selectPage]);
 
-  const fetchStats = () => {
-    fetch(`${site}/user/stats`, { credentials: 'include' })
-      .then(res => res.json())
-      .then(stats => {
-        if (stats && stats.level !== undefined) {
-          setUser(stats);
-        }
-        if (prevLevel.current !== null && stats.level > prevLevel.current) {
-            triggerLevelUpAnimation();
-          }
-        prevLevel.current = stats.level;
-      });
-  };
+  const refreshStats = useCallback(async () => {
+    const stats = await apiRequest('/user/stats');
+    if (previousLevel.current !== null && stats.level > previousLevel.current) {
+      setLevelUp(true);
+      window.setTimeout(() => setLevelUp(false), 1800);
+    }
+    previousLevel.current = stats.level;
+    setUser(stats);
+  }, []);
 
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
+    document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
+    try {
+      window.localStorage.setItem('levelnotes-theme', darkMode ? 'dark' : 'light');
+    } catch {
+      setErrorMessage('Your appearance preference could not be saved in this browser.');
     }
   }, [darkMode]);
 
-  const selectPage = (page) => {
-    setSelectedPage(page);
-    fetch(`${site}/pages/${page.id}/blocks`, { credentials: 'include' })
-      .then(res => res.json())
-      .then(setBlocks);
-  };
+  useEffect(() => {
+    if (!['tiptap', 'contenteditable'].includes(editorMode)) {
+      setEditorMode('tiptap');
+      return;
+    }
+    try {
+      window.localStorage.setItem('levelnotes-editor', editorMode);
+    } catch {
+      setErrorMessage('Your editor preference could not be saved in this browser.');
+    }
+  }, [editorMode]);
 
-  const createPage = () => {
-    fetch(`${site}/pages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: newPageTitle }),
-      credentials: 'include',
-    })
-      .then(res => res.json())
-      .then(page => {
-        setPages([...pages, page]);
-        setNewPageTitle('');
-      });
-  };
+  useEffect(() => {
+    let active = true;
 
-  const renamePage = (pageId, newTitle) => {
-    fetch(`${site}/pages/${pageId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: newTitle }),
-      credentials: 'include',
-    })
-      .then(res => res.json())
-      .then(updated => {
-        setPages(pages.map(p => (p.id === pageId ? updated : p)));
-        if (selectedPage?.id === pageId) {
-          setSelectedPage(updated);
+    async function initialize() {
+      try {
+        const stats = await apiRequest('/user/stats');
+        if (!active) return;
+        previousLevel.current = stats.level;
+        setUser(stats);
+        const userPages = await apiRequest('/pages');
+        if (!active) return;
+        setPages(userPages);
+        if (userPages.length > 0) {
+          setSelectedPage(userPages[0]);
+          const firstPageBlocks = await apiRequest(`/pages/${userPages[0].id}/blocks`);
+          if (active) setBlocks(firstPageBlocks);
         }
-      });
-  };
-
-  const deletePage = (pageId) => {
-    fetch(`${site}/pages/${pageId}`, { method: 'DELETE', credentials: 'include' }).then(() => {
-      setPages(pages.filter(p => p.id !== pageId));
-      if (selectedPage?.id === pageId) {
-        setSelectedPage(null);
-        setBlocks([]);
+      } catch (error) {
+        if (active && error.status !== 401) {
+          setErrorMessage(error.message);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
-    });
-  };
+    }
 
-  const addBlock = (type = 'text') => {
-    if (!selectedPage) return;
-    fetch(`${site}/blocks`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        page_id: selectedPage.id,
-        type: type,
-        content: type === 'todo' ? { checked: false, text: '' } : '',
-        order_index: blocks.length,
-      }),
-      credentials: 'include',
-    })
-      .then(res => res.json())
-      .then(block => setBlocks([...blocks, block]));
-  };
+    initialize();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const updateBlock = (blockId, content) => {
-    const wordCount = countWords(typeof content === 'string' ? content : content.text);
-    
-    fetch(`${site}/blocks/${blockId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        content,
-        word_count: wordCount // Send explicit word count
-      }),
-      credentials: 'include',
-    })
-      .then(res => res.json())
-      .then(updated => {
-        setBlocks(blocks.map(b => (b.id === blockId ? updated : b)));
-        fetchStats(); // Refresh stats
+  async function handleLogin(username, password) {
+    setErrorMessage('');
+    setNotice('');
+    try {
+      await apiRequest('/login', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
       });
-  };
+      await refreshStats();
+      await loadPages();
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
 
-  const deleteBlock = (blockId) => {
-    fetch(`${site}/blocks/${blockId}`, { method: 'DELETE', credentials: 'include' }).then(() => {
-      setBlocks(blocks.filter(b => b.id !== blockId));
-    });
-  };
-
-  const login = () => {
-    fetch(`${site}/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ username: authUsername, password: authPassword }),
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (data.error) {
-          alert(data.error);
-        } else {
-          fetch(`${site}/user/stats`, { credentials: 'include' })
-            .then(res => res.json())
-            .then(stats => {
-              if (stats) {
-                setUser(stats);
-                fetchPages();
-              } else {
-                console.error('Stats fetch failed:', stats);
-                alert('Login session failed. Check cookies.');
-              }
-            });
-        }
-      })
-      .catch(err => {
-        console.error('Login error:', err);
+  async function handleRegister(username, password) {
+    setErrorMessage('');
+    setNotice('');
+    try {
+      await apiRequest('/register', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
       });
-  };
+      setNotice('Account created. Sign in to get started.');
+      return true;
+    } catch (error) {
+      setErrorMessage(error.message);
+      return false;
+    }
+  }
 
-  const register = () => {
-    fetch(`${site}/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: authUsername, password: authPassword }),
-    })
-      .then(res => res.json())
-      .then(data => {
-        if (data.message) {
-          alert('Registration successful. Please login.');
-          setAuthMode('login');
-        } else {
-          alert(data.error || 'Registration failed');
-        }
-      });
-  };
-
-  const logout = () => {
-    fetch(`${site}/logout`, {
-      method: 'POST',
-      credentials: 'include',
-    }).then(() => {
+  async function handleLogout() {
+    try {
+      await apiRequest('/logout', { method: 'POST' });
       setUser(null);
       setPages([]);
       setSelectedPage(null);
       setBlocks([]);
-      window.location.reload();
-    });
-  };
+      setNotice('');
+      setErrorMessage('');
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
 
-  const countWords = (text) => {
-    if (!text) return 0;
-    // Replace all types of spaces and newlines with single space
-    return text.replace(/[\n\r\t]/g, ' ')
-              .replace(/\s+/g, ' ')
-              .trim()
-              .split(' ')
-              .filter(word => word.length > 0)
-              .length;
-  };
+  async function handleCreatePage() {
+    const title = newPageTitle.trim();
+    if (!title) return;
+    try {
+      const page = await apiRequest('/pages', {
+        method: 'POST',
+        body: JSON.stringify({ title }),
+      });
+      setPages((currentPages) => [...currentPages, page]);
+      setNewPageTitle('');
+      await selectPage(page);
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleRenamePage(pageId, title) {
+    try {
+      const updatedPage = await apiRequest(`/pages/${pageId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ title }),
+      });
+      setPages((currentPages) => currentPages.map((page) => (
+        page.id === pageId ? updatedPage : page
+      )));
+      setSelectedPage((currentPage) => (
+        currentPage?.id === pageId ? updatedPage : currentPage
+      ));
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleMovePage(sourceId, targetId, placement = 'before') {
+    const sourcePage = pages.find((page) => page.id === sourceId);
+    const remainingPages = pages.filter((page) => page.id !== sourceId);
+    const targetIndex = remainingPages.findIndex((page) => page.id === targetId);
+    if (!sourcePage || targetIndex < 0) return;
+
+    const nextPages = [...remainingPages];
+    nextPages.splice(
+      targetIndex + (placement === 'after' ? 1 : 0),
+      0,
+      sourcePage,
+    );
+    if (nextPages.every((page, index) => page.id === pages[index]?.id)) return;
+
+    setPages(nextPages);
+    try {
+      const savedPages = await apiRequest('/pages/reorder', {
+        method: 'PUT',
+        body: JSON.stringify({ page_ids: nextPages.map((page) => page.id) }),
+      });
+      setPages(savedPages);
+    } catch (error) {
+      setPages(pages);
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleDeletePage(page) {
+    if (!window.confirm(`Delete “${page.title || 'Untitled page'}” and all its blocks?`)) return;
+    try {
+      await apiRequest(`/pages/${page.id}`, { method: 'DELETE' });
+      const remainingPages = pages.filter((currentPage) => currentPage.id !== page.id);
+      setPages(remainingPages);
+      if (selectedPage?.id === page.id) {
+        if (remainingPages.length > 0) {
+          await selectPage(remainingPages[0]);
+        } else {
+          setSelectedPage(null);
+          setBlocks([]);
+        }
+      }
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleAddBlock(type) {
+    if (!selectedPage) return;
+    const content = type === 'todo' ? { checked: false, text: '' } : '';
+    try {
+      const block = await apiRequest('/blocks', {
+        method: 'POST',
+        body: JSON.stringify({
+          page_id: selectedPage.id,
+          type,
+          content,
+          order_index: blocks.length,
+        }),
+      });
+      setBlocks((currentBlocks) => [...currentBlocks, block]);
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleSaveBlock(blockId, content) {
+    setSaveStatus('Saving…');
+    try {
+      const updatedBlock = await apiRequest(`/blocks/${blockId}`, {
+        method: 'PUT',
+        body: JSON.stringify({ content }),
+      });
+      setBlocks((currentBlocks) => currentBlocks.map((block) => (
+        block.id === blockId ? updatedBlock : block
+      )));
+      setSaveStatus('Saved');
+      try {
+        await refreshStats();
+      } catch (error) {
+        setErrorMessage(`Saved, but progress could not refresh: ${error.message}`);
+      }
+    } catch (error) {
+      setSaveStatus('Not saved');
+      setErrorMessage(error.message);
+    }
+  }
+
+  async function handleDeleteBlock(blockId) {
+    try {
+      await apiRequest(`/blocks/${blockId}`, { method: 'DELETE' });
+      setBlocks((currentBlocks) => currentBlocks.filter((block) => block.id !== blockId));
+      await refreshStats();
+    } catch (error) {
+      setErrorMessage(error.message);
+    }
+  }
+
+  if (loading) {
+    return <main className="loading-screen" role="status">Loading your workspace…</main>;
+  }
+
+  if (!user) {
+    return (
+      <>
+        {errorMessage && (
+          <div className="global-error" role="alert">
+            <span>{errorMessage}</span>
+            <button type="button" onClick={() => setErrorMessage('')} aria-label="Dismiss error">×</button>
+          </div>
+        )}
+        <AuthPanel onLogin={handleLogin} onRegister={handleRegister} notice={notice} />
+      </>
+    );
+  }
 
   return (
-    <div className="app-container">
-      {!user ? (
-        <div className="auth-box">
-          <h2>{authMode === 'login' ? 'Login' : 'Register'}</h2>
-          <input
-            value={authUsername}
-            onChange={(e) => setAuthUsername(e.target.value)}
-            placeholder="Username"
-            autoComplete="username"
-            required
-          />
-          <div className="password-field">
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Password"
-              autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
-              required
-            />
-            <button
-              type="button"
-              className="toggle-password"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? <img src={hide} alt="hide" /> : <img src={show} alt="show" />}
-            </button>
+    <div className="app-shell">
+      <Sidebar
+        darkMode={darkMode}
+        editorMode={editorMode}
+        levelUp={levelUp}
+        newPageTitle={newPageTitle}
+        onCreatePage={handleCreatePage}
+        onDeletePage={handleDeletePage}
+        onEditorModeChange={setEditorMode}
+        onLogout={handleLogout}
+        onMovePage={handleMovePage}
+        onNewPageTitleChange={setNewPageTitle}
+        onSelectPage={selectPage}
+        onThemeChange={() => setDarkMode((isDark) => !isDark)}
+        pages={pages}
+        selectedPage={selectedPage}
+        user={user}
+      />
+      <div className="workspace-container">
+        {errorMessage && (
+          <div className="global-error" role="alert">
+            <span>{errorMessage}</span>
+            <button type="button" onClick={() => setErrorMessage('')} aria-label="Dismiss error">×</button>
           </div>
-          <button onClick={authMode === 'login' ? login : register}>
-            {authMode === 'login' ? 'Login' : 'Register'}
-          </button>
-          <p>
-            {authMode === 'login' ? (
-              <>
-                Don't have an account?{' '}
-                <button onClick={() => setAuthMode('register')}>Register</button>
-              </>
-            ) : (
-              <>
-                Already have an account?{' '}
-                <button onClick={() => setAuthMode('login')}>Login</button>
-              </>
-            )}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="sidebar">
-            <h3
-              className="clickable-header"
-              onClick={() => setSelectedPage(null)}
-              style={{ userSelect: 'none' }}
-            >
-              Home
-            </h3>
-            <input
-              value={newPageTitle}
-              onChange={(e) => setNewPageTitle(e.target.value)}
-              placeholder="New page title"
-              required
-            />
-            <button
-              onClick={() => {
-                if (newPageTitle.trim()) {
-                  createPage();
-                } else {
-                  alert('Page title is required.');
-                }
-              }}
-            >
-              Add Page
-            </button>
-
-            <div className="page-list-scroll">
-              {pages.map((page) => (
-                <div
-                  key={page.id}
-                  className={`page-item ${selectedPage?.id === page.id ? 'selected' : ''}`}
-                  onClick={() => selectPage(page)}
-                >
-                  <span style={{ whiteSpace: 'pre-wrap' }}>{page.title}</span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      deletePage(page.id);
-                    }}
-                    className="trash"
-                  >
-                    <img src={trash} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <button onClick={() => setDarkMode(!darkMode)} className="toggle-mode">
-              Toggle {darkMode ? 'Light' : 'Dark'} Mode
-            </button>
-
-            {user?.username && (
-              <div className="auth-info">
-                Logged in as <strong>{user.username}</strong>
-                <br />
-                Level {user.level}
-                {levelUp && <div className="level-up-popup">🎉 Level Up! 🎉</div>}
-                <div className="progress-container">
-                  <progress
-                    value={user.progress}
-                    max={user.next_level_words}
-                    className="custom-progress"
-                  />
-                  <div className="progress-text">
-                    {user.progress} / {user.next_level_words} words
-                  </div>
-                </div>
-                <div className="info-footer">
-                  <p>If you delete words, you must save then continue to update word count.</p>
-                  <button className="logout" onClick={logout}>
-                    Logout
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="editor">
-            {selectedPage ? (
-              <>
-                <div
-                  ref={titleRef}
-                  contentEditable
-                  suppressContentEditableWarning={true}
-                  onBlur={(e) => {
-                    // Replace <div> and <br> with \n before saving (preserve \n)
-                    const html = e.currentTarget.innerHTML;
-                    const textWithNewlines = html
-                      .replace(/<div>/g, '\n')
-                      .replace(/<\/div>/g, '')
-                      .replace(/<br\s*\/?>/g, '\n');
-                    renamePage(selectedPage.id, textWithNewlines)
-                  }}
-                  dangerouslySetInnerHTML={{
-                    // Convert stored \n to HTML line breaks for display
-                    __html: selectedPage.title.replace(/\n/g, '<br>'),
-                  }}
-                  style={{ whiteSpace: 'pre-wrap' }} // Preserves visual line breaks
-                  data-placeholder="Page title."
-                  className="page-title content-editable"
-                />
-                {blocks.map((block) => (
-                  <div
-                    key={block.id}
-                    className={`block-row ${block.type === 'todo' ? 'todo-block' : ''}`}
-                  >
-                    {block.type === 'text' ? (
-                      <div
-                        contentEditable
-                        suppressContentEditableWarning
-                        ref={(el) => (editableRefs.current[block.id] = el)}
-                        onBlur={(e) => {
-                          const html = e.currentTarget.innerHTML;
-                          const textWithNewlines = html
-                            .replace(/<div>/g, '\n')
-                            .replace(/<\/div>/g, '')
-                            .replace(/<br\s*\/?>/g, '\n')
-                            .replace(/&nbsp;/g, ' ');
-                          updateBlock(block.id, textWithNewlines);
-                        }}
-                        dangerouslySetInnerHTML={{
-                          __html: block.content.replace(/\n/g, '<br>'),
-                        }}
-                        style={{ whiteSpace: 'pre-wrap' }}
-                        data-placeholder="Start typing..."
-                        className="block-editable content-editable"
-                      />
-                    ) : (
-                      <>
-                        <input
-                          type="checkbox"
-                          checked={block.content.checked}
-                          onChange={() =>
-                            updateBlock(block.id, {
-                              ...block.content,
-                              checked: !block.content.checked,
-                            })
-                          }
-                        />
-                        <div
-                          contentEditable
-                          suppressContentEditableWarning
-                          ref={(el) => {
-                            if (el) {
-                              editableRefs.current[block.id] = el;
-                              el.textContent = block.content.text;
-                            }
-                          }}
-                          onBlur={(e) => {
-                            updateBlock(block.id, {
-                              ...block.content,
-                              text: e.currentTarget.textContent,
-                            });
-                          }}
-                          data-placeholder="TODO"
-                          className="block-editable content-editable"
-                          style={{
-                            textDecoration: block.content.checked ? 'line-through' : 'none',
-                            whiteSpace: 'pre-wrap'
-                          }}
-                        />
-                      </>
-                    )}
-                    <button onClick={() => deleteBlock(block.id)}
-                      className='trash'>
-                      <img src={trash}></img>
-                    </button>
-                  </div>
-                ))}
-                <div className="edit-block-menu">
-                  <button onClick={() => addBlock('text')}>+ Add Text</button>
-                  <button onClick={() => addBlock('todo')}>+ Add Todo</button>
-                  <button>Save / Update</button>
-                </div>
-              </>
-            ) : (
-              <div className="home-page">
-                <h1>Welcome to LevelNotes!</h1>
-                <img src={darkMode ? dark : light} alt="theme" />
-                <p>Select a page or create a new one to start taking notes and leveling up.</p>
-                <h2>Coming Updates...</h2>
-                <ul>
-                  <li>Chatbot / Summarizer</li>
-                </ul>
-              </div>
-            )}
-          </div>
-        </>
-      )}
+        )}
+        <EditorWorkspace
+          blocks={blocks}
+          editorMode={editorMode}
+          onAddBlock={handleAddBlock}
+          onDeleteBlock={handleDeleteBlock}
+          onRenamePage={handleRenamePage}
+          onSaveBlock={handleSaveBlock}
+          page={selectedPage}
+          saveStatus={saveStatus}
+        />
+      </div>
     </div>
   );
 }
